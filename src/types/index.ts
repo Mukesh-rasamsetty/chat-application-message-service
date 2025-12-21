@@ -6,7 +6,7 @@ export interface MessageRequest {
 }
 
 export interface Message extends MessageRequest {
-  id: string;
+  _id?: string;
   timestamp: Date;
   status: MessageStatus;
 }
@@ -19,7 +19,7 @@ export enum RoleType {
 
 export enum MessageStatus {
   SENT = 'sent',
-  RECEIVED = 'received',
+  DELIVERED = 'delivered',
   READ = 'read',
   FAILED = 'failed',
 }

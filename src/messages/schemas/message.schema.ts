@@ -1,4 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument } from 'mongoose';
 import type { MessageStatus } from 'src/types';
 
 @Schema()
@@ -17,4 +18,5 @@ export class Message {
   status: MessageStatus;
 }
 
+export type MessageDocument = HydratedDocument<Message>;
 export const MessageSchema = SchemaFactory.createForClass(Message);

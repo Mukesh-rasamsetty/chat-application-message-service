@@ -2,25 +2,29 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { MessageLogger } from 'src/Logger';
-import type { Message } from './schemas';
+import type { Message } from 'src/types';
+import type { MessageDocument } from './schemas';
 
 @Injectable()
 export class MessagesService {
   private readonly log: MessageLogger;
   private readonly fileName = 'MessagesService';
 
-  constructor(@InjectModel('Message') private messageModel: Model<Message>) {
+  constructor(
+    @InjectModel('Message') private messageModel: Model<MessageDocument>,
+  ) {
     this.log = MessageLogger.getLogger();
   }
 
-  async insertMessage(message: Message): Promise<void> {
+  async insertMessage(message: Message) {
     try {
       const newMessage = new this.messageModel(message);
-      await newMessage.save();
+      const insertedMessage = await newMessage.save();
       this.log.logMessage(
         this.fileName,
         `Message inserted, sender: ${message.sender}, receiver: ${message.receiver}`,
       );
+      return insertedMessage;
     } catch (error) {
       this.log.logError(
         this.fileName,
