@@ -1,4 +1,3 @@
-import { Logger } from '@nestjs/common';
 import {
   MessageBody,
   OnGatewayConnection,
@@ -12,6 +11,7 @@ import { MessageLogger } from 'src/Logger';
 import { MessagesService } from 'src/messages/messages.service';
 import type { MessageDocument } from 'src/messages/schemas';
 import { MessageStatus, type Message, type MessageRequest } from 'src/types';
+import { EventName } from './events.model';
 
 @WebSocketGateway()
 export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
@@ -26,7 +26,6 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   async handleConnection(client: Socket) {
-    // TODO: need to get userId from JWT
     const userId: string | string[] | undefined = client.handshake.query.userId;
     if (userId) {
       await client.join(this.getUserRoomName(userId.toString()));
@@ -34,18 +33,39 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         this.fileName,
         `User ${userId.toString()} joined their own private room.`,
       );
+
+      const messages = await this.messageService.getUndeliveredMessages(
+        userId.toString(),
+      );
+      if (messages.length > 0) {
+        this.log.logMessage(
+          this.fileName,
+          `syncing messages for the ${userId.toString()}`,
+        );
+        this.server.emit(EventName.SYNC_MESSAGES, messages);
+
+        const messageIds: string[] = messages.map((message) =>
+          message._id.toString(),
+        );
+        await this.messageService.updateMessagesStatus(
+          messageIds,
+          MessageStatus.DELIVERED,
+        );
+        this.log.logMessage(
+          this.fileName,
+          'Updated synced messages status as ' + MessageStatus.DELIVERED,
+        );
+      }
     }
   }
-  handleDisconnect(client: Socket) {
-    const userId = client.handshake.query.userId;
+
+  @SubscribeMessage(EventName.SEND_MESSAGE)
+  async sendMessageHandler(@MessageBody() message: MessageRequest) {
     this.log.logMessage(
       this.fileName,
-      `user ${userId?.toString()} is offline.`,
+      `Got Message from ${message.sender} to ${message.receiver}`,
     );
-  }
-  @SubscribeMessage('send-message')
-  async sendMessageHandler(@MessageBody() message: MessageRequest) {
-    Logger.log(`Got Message from ${message.sender} to ${message.receiver}`);
+
     try {
       const request: Message = {
         ...message,
@@ -55,20 +75,22 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const msg: MessageDocument =
         await this.messageService.insertMessage(request);
       this.log.logMessage(this.fileName, 'Message Id: ' + msg._id.toString());
+
       const recipientRoom = this.getUserRoomName(msg.receiver);
       const isOnline = this.server.sockets.adapter.rooms.has(recipientRoom);
-
-      this.server
-        .to(this.getUserRoomName(msg.receiver))
-        .emit('receive-message', msg);
-
-      this.log.logMessage(this.fileName, 'Message sent by socket');
       if (isOnline) {
         this.log.logMessage(this.fileName, `${msg.receiver} is online.`);
+
+        this.server
+          .to(this.getUserRoomName(msg.receiver))
+          .emit(EventName.RECEIVE_MESSAGE, msg);
+        this.log.logMessage(this.fileName, 'Message sent by socket');
+
         await this.messageService.updateMessageStatus(
           msg._id.toString(),
           MessageStatus.DELIVERED,
         );
+
         return { status: MessageStatus.DELIVERED, messageId: msg._id };
       } else {
         this.log.logWarn(this.fileName, `${msg.receiver} is offline`);
@@ -76,12 +98,21 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
           msg._id.toString(),
           MessageStatus.SENT,
         );
+
         return { status: MessageStatus.SENT, messageId: msg._id };
       }
     } catch (error) {
       this.log.logError(this.fileName, error);
       return { status: MessageStatus.FAILED, messageId: undefined };
     }
+  }
+
+  handleDisconnect(client: Socket) {
+    const userId = client.handshake.query.userId;
+    this.log.logMessage(
+      this.fileName,
+      `user ${userId?.toString()} is offline.`,
+    );
   }
 
   private getUserRoomName(userId: string) {

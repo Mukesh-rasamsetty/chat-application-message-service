@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { MessageLogger } from 'src/Logger';
-import type { Message } from 'src/types';
+import { MessageStatus, type Message } from 'src/types';
 import type { MessageDocument } from './schemas';
 
 @Injectable()
@@ -59,7 +59,46 @@ export class MessagesService {
     }
   }
 
-  async updateMessageStatus(messageId: string, status: string): Promise<void> {
+  async getUndeliveredMessages(userId: string) {
+    try {
+      const messages = await this.messageModel
+        .find({ receiver: userId, status: MessageStatus.SENT })
+        .sort({ timestamp: 1 })
+        .exec();
+
+      this.log.logMessage(
+        this.fileName,
+        `${userId} has ${messages.length} undelivered messages`,
+      );
+
+      return messages;
+    } catch (error) {
+      this.log.logError(this.fileName, error);
+      throw error;
+    }
+  }
+
+  async updateMessagesStatus(messageIds: string[], status: MessageStatus) {
+    try {
+      await this.messageModel.updateMany(
+        { _id: { $in: messageIds } },
+        { $set: { status: status } },
+      );
+
+      this.log.logMessage(
+        this.fileName,
+        `updated ${messageIds.length} message status as ${status}`,
+      );
+    } catch (error) {
+      this.log.logError(this.fileName, `updateMessagesStatus(): ${error}`);
+      throw error;
+    }
+  }
+
+  async updateMessageStatus(
+    messageId: string,
+    status: MessageStatus,
+  ): Promise<void> {
     try {
       await this.messageModel.findByIdAndUpdate(messageId, { status });
       this.log.logMessage(
